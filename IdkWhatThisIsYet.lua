@@ -49,7 +49,7 @@ __modules["Components.Button"] = function()
 		Creator.Padding(card, 12, 14, 12, 14)
 
 		local textCol = Creator.Create("Frame", {
-			Size = UDim2.new(1, if isLocked then -64 else -28, 0, 0),
+			Size = UDim2.new(1, -28, 0, 0),
 			AutomaticSize = Enum.AutomaticSize.Y,
 			BackgroundTransparency = 1,
 			Parent = card,
@@ -60,8 +60,23 @@ __modules["Components.Button"] = function()
 			Parent = textCol,
 		})
 
-		local titleLabel = Creator.Create("TextLabel", {
+		local titleRow = Creator.Create("Frame", {
 			Size = UDim2.new(1, 0, 0, 18),
+			BackgroundTransparency = 1,
+			LayoutOrder = 1,
+			Parent = textCol,
+		})
+		Creator.Create("UIListLayout", {
+			FillDirection = Enum.FillDirection.Horizontal,
+			VerticalAlignment = Enum.VerticalAlignment.Center,
+			SortOrder = Enum.SortOrder.LayoutOrder,
+			Padding = UDim.new(0, 6),
+			Parent = titleRow,
+		})
+
+		local titleLabel = Creator.Create("TextLabel", {
+			Size = UDim2.new(0, 0, 1, 0),
+			AutomaticSize = Enum.AutomaticSize.X,
 			BackgroundTransparency = 1,
 			Text = config.Title or "Button",
 			Font = Enum.Font.GothamMedium,
@@ -69,8 +84,23 @@ __modules["Components.Button"] = function()
 			TextColor3 = theme.Text,
 			TextXAlignment = Enum.TextXAlignment.Left,
 			LayoutOrder = 1,
-			Parent = textCol,
+			Parent = titleRow,
 		})
+
+		local keyBadge = Creator.Create("TextLabel", {
+			Size = UDim2.fromOffset(32, 16),
+			BackgroundColor3 = Color3.fromRGB(16, 185, 129),
+			BackgroundTransparency = 0.84,
+			Text = "KEY",
+			Font = Enum.Font.GothamBold,
+			TextSize = 9,
+			TextColor3 = Color3.fromRGB(52, 211, 153),
+			Visible = isLocked,
+			LayoutOrder = 2,
+			Parent = titleRow,
+		})
+		Creator.Corner(keyBadge, 999)
+		Creator.Stroke(keyBadge, Color3.fromRGB(16, 185, 129), 1, 0.55)
 
 		local descLabel = Creator.Create("TextLabel", {
 			Size = UDim2.new(1, 0, 0, 0),
@@ -119,22 +149,6 @@ __modules["Components.Button"] = function()
 		card.MouseButton1Up:Connect(function()
 			Creator.Tween(card, { BackgroundColor3 = theme.SurfaceHover }, Creator.FastTweenInfo)
 		end)
-
-		local keyBadge = Creator.Create("TextLabel", {
-			AnchorPoint = Vector2.new(1, 0.5),
-			Position = UDim2.new(1, -18, 0.5, 0),
-			Size = UDim2.fromOffset(34, 18),
-			BackgroundColor3 = Color3.fromRGB(16, 185, 129),
-			BackgroundTransparency = 0.84,
-			Text = "KEY",
-			Font = Enum.Font.GothamBold,
-			TextSize = 9,
-			TextColor3 = Color3.fromRGB(52, 211, 153),
-			Visible = isLocked,
-			Parent = card,
-		})
-		Creator.Corner(keyBadge, 999)
-		Creator.Stroke(keyBadge, Color3.fromRGB(16, 185, 129), 1, 0.55)
 
 		titleLabel.TextColor3 = if isLocked then theme.TextMuted else theme.Text
 
@@ -1975,7 +1989,7 @@ __modules["Components.Toggle"] = function()
 		Creator.Padding(card, 12, 14, 12, 14)
 
 		local textCol = Creator.Create("Frame", {
-			Size = UDim2.new(1, if isLocked then -90 else -52, 0, 0),
+			Size = UDim2.new(1, -52, 0, 0),
 			AutomaticSize = Enum.AutomaticSize.Y,
 			BackgroundTransparency = 1,
 			Parent = card,
@@ -1986,8 +2000,23 @@ __modules["Components.Toggle"] = function()
 			Parent = textCol,
 		})
 
-		local titleLabel = Creator.Create("TextLabel", {
+		local titleRow = Creator.Create("Frame", {
 			Size = UDim2.new(1, 0, 0, 18),
+			BackgroundTransparency = 1,
+			LayoutOrder = 1,
+			Parent = textCol,
+		})
+		Creator.Create("UIListLayout", {
+			FillDirection = Enum.FillDirection.Horizontal,
+			VerticalAlignment = Enum.VerticalAlignment.Center,
+			SortOrder = Enum.SortOrder.LayoutOrder,
+			Padding = UDim.new(0, 6),
+			Parent = titleRow,
+		})
+
+		local titleLabel = Creator.Create("TextLabel", {
+			Size = UDim2.new(0, 0, 1, 0),
+			AutomaticSize = Enum.AutomaticSize.X,
 			BackgroundTransparency = 1,
 			Text = config.Title or id,
 			Font = Enum.Font.GothamMedium,
@@ -1995,8 +2024,23 @@ __modules["Components.Toggle"] = function()
 			TextColor3 = theme.Text,
 			TextXAlignment = Enum.TextXAlignment.Left,
 			LayoutOrder = 1,
-			Parent = textCol,
+			Parent = titleRow,
 		})
+
+		local keyBadge = Creator.Create("TextLabel", {
+			Size = UDim2.fromOffset(32, 16),
+			BackgroundColor3 = Color3.fromRGB(16, 185, 129),
+			BackgroundTransparency = 0.84,
+			Text = "KEY",
+			Font = Enum.Font.GothamBold,
+			TextSize = 9,
+			TextColor3 = Color3.fromRGB(52, 211, 153),
+			Visible = isLocked,
+			LayoutOrder = 2,
+			Parent = titleRow,
+		})
+		Creator.Corner(keyBadge, 999)
+		Creator.Stroke(keyBadge, Color3.fromRGB(16, 185, 129), 1, 0.55)
 
 		local descLabel = Creator.Create("TextLabel", {
 			Size = UDim2.new(1, 0, 0, 0),
@@ -2031,22 +2075,6 @@ __modules["Components.Toggle"] = function()
 			Parent = track,
 		})
 		Creator.Corner(thumb, 999)
-
-		local keyBadge = Creator.Create("TextLabel", {
-			AnchorPoint = Vector2.new(1, 0.5),
-			Position = UDim2.new(1, -44, 0.5, 0),
-			Size = UDim2.fromOffset(34, 18),
-			BackgroundColor3 = Color3.fromRGB(16, 185, 129),
-			BackgroundTransparency = 0.84,
-			Text = "KEY",
-			Font = Enum.Font.GothamBold,
-			TextSize = 9,
-			TextColor3 = Color3.fromRGB(52, 211, 153),
-			Visible = isLocked,
-			Parent = card,
-		})
-		Creator.Corner(keyBadge, 999)
-		Creator.Stroke(keyBadge, Color3.fromRGB(16, 185, 129), 1, 0.55)
 
 		local obj = {
 			Value = value,
