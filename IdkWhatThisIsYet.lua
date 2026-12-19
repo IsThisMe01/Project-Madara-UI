@@ -28,10 +28,12 @@ __modules["Components.Button"] = function()
 	export type ButtonConfig = {
 		Title: string?,
 		Description: string?,
+		Locked: boolean?,
 		Callback: (() -> ())?,
 	}
 
-	function Button.Create(parent: Instance, theme: Theme.ThemePalette, config: ButtonConfig, layoutOrder: number)
+	function Button.Create(parent: Instance, theme: Theme.ThemePalette, config: ButtonConfig, layoutOrder: number, window: any?)
+		local isLocked: boolean = (config.Locked == true) and not (window and window.HasKey)
 		local card = Creator.Create("TextButton", {
 			Name = "Button",
 			Size = UDim2.new(1, 0, 0, 0),
@@ -118,13 +120,52 @@ __modules["Components.Button"] = function()
 			Creator.Tween(card, { BackgroundColor3 = theme.SurfaceHover }, Creator.FastTweenInfo)
 		end)
 
+		local keyBadge = Creator.Create("TextLabel", {
+			AnchorPoint = Vector2.new(1, 0.5),
+			Position = UDim2.new(1, -18, 0.5, 0),
+			Size = UDim2.fromOffset(34, 18),
+			BackgroundColor3 = Color3.fromRGB(16, 185, 129),
+			BackgroundTransparency = 0.84,
+			Text = "KEY",
+			Font = Enum.Font.GothamBold,
+			TextSize = 9,
+			TextColor3 = Color3.fromRGB(52, 211, 153),
+			Visible = isLocked,
+			Parent = card,
+		})
+		Creator.Corner(keyBadge, 999)
+		Creator.Stroke(keyBadge, Color3.fromRGB(16, 185, 129), 1, 0.55)
+
+		titleLabel.TextColor3 = if isLocked then theme.TextMuted else theme.Text
+
+		local obj = {
+			Locked = isLocked,
+		}
+
+		function obj:SetLocked(locked: boolean)
+			obj.Locked = locked
+			keyBadge.Visible = locked
+			titleLabel.TextColor3 = if locked then theme.TextMuted else theme.Text
+		end
+
 		card.MouseButton1Click:Connect(function()
+			if obj.Locked then
+				if window and window.RequireKey then
+					window:RequireKey(config.Title or "Button")
+				end
+				return
+			end
 			if config.Callback then
 				task.spawn(config.Callback)
 			end
 		end)
 
-		local obj = {}
+		if config.Locked and window and window.OnKeyUnlocked then
+			window:OnKeyUnlocked(function()
+				obj:SetLocked(false)
+			end)
+		end
+
 		function obj:SetTitle(text: string)
 			titleLabel.Text = text
 		end
@@ -1910,11 +1951,13 @@ __modules["Components.Toggle"] = function()
 		Title: string?,
 		Description: string?,
 		Default: boolean?,
+		Locked: boolean?,
 		Callback: ((boolean) -> ())?,
 	}
 
-	function Toggle.Create(parent: Instance, theme: Theme.ThemePalette, id: string, config: ToggleConfig, layoutOrder: number, optionsTable: { [string]: any })
-		local value: boolean = if config.Default == true then true else false
+	function Toggle.Create(parent: Instance, theme: Theme.ThemePalette, id: string, config: ToggleConfig, layoutOrder: number, optionsTable: { [string]: any }, window: any?)
+		local isLocked: boolean = (config.Locked == true) and not (window and window.HasKey)
+		local value: boolean = if config.Default == true and not isLocked then true else false
 		local changedSignal = Signal.new()
 
 		local card = Creator.Create("TextButton", {
@@ -1989,12 +2032,32 @@ __modules["Components.Toggle"] = function()
 		})
 		Creator.Corner(thumb, 999)
 
+		local keyBadge = Creator.Create("TextLabel", {
+			AnchorPoint = Vector2.new(1, 0.5),
+			Position = UDim2.new(1, -44, 0.5, 0),
+			Size = UDim2.fromOffset(34, 18),
+			BackgroundColor3 = Color3.fromRGB(16, 185, 129),
+			BackgroundTransparency = 0.84,
+			Text = "KEY",
+			Font = Enum.Font.GothamBold,
+			TextSize = 9,
+			TextColor3 = Color3.fromRGB(52, 211, 153),
+			Visible = isLocked,
+			Parent = card,
+		})
+		Creator.Corner(keyBadge, 999)
+		Creator.Stroke(keyBadge, Color3.fromRGB(16, 185, 129), 1, 0.55)
+
 		local obj = {
 			Value = value,
 			Type = "Toggle",
+			Locked = isLocked,
 		}
 
 		local function render()
+			keyBadge.Visible = obj.Locked
+			titleLabel.TextColor3 = if obj.Locked then theme.TextMuted else theme.Text
+			track.BackgroundTransparency = if obj.Locked then 0.55 else 0
 			Creator.Tween(track, {
 				BackgroundColor3 = if obj.Value then Color3.fromRGB(240, 240, 245) else theme.ToggleOff,
 			}, Creator.DefaultTweenInfo)
@@ -2007,7 +2070,23 @@ __modules["Components.Toggle"] = function()
 			}, Creator.DefaultTweenInfo)
 		end
 
+		render()
+
+		function obj:SetLocked(locked: boolean)
+			obj.Locked = locked
+			if locked and obj.Value then
+				obj.Value = false
+			end
+			render()
+		end
+
 		function obj:SetValue(newValue: boolean)
+			if obj.Locked and newValue then
+				if window and window.RequireKey then
+					window:RequireKey(config.Title or id)
+				end
+				return
+			end
 			local coerced = if newValue then true else false
 			obj.Value = coerced
 			render()
@@ -2044,8 +2123,20 @@ __modules["Components.Toggle"] = function()
 		end)
 
 		card.MouseButton1Click:Connect(function()
+			if obj.Locked then
+				if window and window.RequireKey then
+					window:RequireKey(config.Title or id)
+				end
+				return
+			end
 			obj:SetValue(not obj.Value)
 		end)
+
+		if config.Locked and window and window.OnKeyUnlocked then
+			window:OnKeyUnlocked(function()
+				obj:SetLocked(false)
+			end)
+		end
 
 		optionsTable[id] = obj
 		return obj
@@ -2189,6 +2280,187 @@ __modules["Core.Icons"] = function()
 	end
 
 	return Icons
+end
+
+__modules["Core.KeySystem"] = function()
+	-- KeySystem: RoSafe 24h HWID-locked key verification + local file cache for Freemium hubs
+
+	local HttpService = game:GetService("HttpService")
+	local Players = game:GetService("Players")
+
+	local KeySystem = {
+		DefaultVerifyUrl = "https://rosafe-edge.rosafe.workers.dev/key/verify",
+		DefaultKeyPageUrl = "https://rosafe.vercel.app/key",
+		DefaultFilePath = "ProjectMadara/key.txt",
+	}
+
+	local REASON_MESSAGES = {
+		missing = "Please enter a key.",
+		invalid = "Invalid key format or key not found.",
+		expired = "This key has expired. Get a new 24h key.",
+		revoked = "This key has been revoked.",
+		hwid_mismatch = "This key is locked to another device.",
+		hwid_required = "Could not read your device HWID.",
+		network_error = "Network error checking key. Try again.",
+		parse_error = "Server returned an invalid response.",
+	}
+
+	function KeySystem.FormatReason(reason: string?): string
+		if reason and REASON_MESSAGES[reason] then
+			return REASON_MESSAGES[reason]
+		end
+		return "Key verification failed (" .. tostring(reason or "unknown") .. ")."
+	end
+
+	function KeySystem.FormatTime(seconds: number?): string
+		local s = math.max(0, math.floor(tonumber(seconds) or 0))
+		local h = math.floor(s / 3600)
+		local m = math.floor((s % 3600) / 60)
+		if h > 0 then
+			return string.format("%dh %dm left", h, m)
+		end
+		return string.format("%dm left", m)
+	end
+
+	function KeySystem.GetHWID(): string
+		local g = getfenv(0) :: any
+		local genv = if type(g.getgenv) == "function" then g.getgenv() else g
+		local hwidFn = g.gethwid
+			or g.get_hwid
+			or (genv and (genv.gethwid or genv.get_hwid))
+			or (g.syn and g.syn.get_hwid)
+			or (genv and genv.syn and genv.syn.get_hwid)
+			or (g.fluxus and g.fluxus.get_hwid)
+			or (genv and genv.fluxus and genv.fluxus.get_hwid)
+
+		if type(hwidFn) == "function" then
+			local ok, val = pcall(hwidFn)
+			if ok and type(val) == "string" and val ~= "" then
+				return (string.gsub(val, "[^%w%.%_%:%-]", ""))
+			end
+		end
+
+		local ok, cid = pcall(function()
+			return game:GetService("RbxAnalyticsService"):GetClientId()
+		end)
+		if ok and type(cid) == "string" and cid ~= "" then
+			return (string.gsub(cid, "[^%w%.%_%:%-]", ""))
+		end
+
+		local lp = Players.LocalPlayer
+		return "uid_" .. tostring(if lp then lp.UserId else 0)
+	end
+
+	function KeySystem.LoadKey(filePath: string?): string?
+		local path = filePath or KeySystem.DefaultFilePath
+		local g = getfenv(0) :: any
+		local isfileFn = g.isfile
+		local readfileFn = g.readfile
+		if type(isfileFn) ~= "function" or type(readfileFn) ~= "function" then
+			return nil
+		end
+		local ok, exists = pcall(isfileFn, path)
+		if not (ok and exists) then
+			return nil
+		end
+		local ok2, raw = pcall(readfileFn, path)
+		if not (ok2 and type(raw) == "string") then
+			return nil
+		end
+		local trimmed = string.match(raw, "^%s*(.-)%s*$")
+		if trimmed and trimmed ~= "" then
+			return string.upper(trimmed)
+		end
+		return nil
+	end
+
+	function KeySystem.SaveKey(key: string, filePath: string?)
+		local path = filePath or KeySystem.DefaultFilePath
+		local g = getfenv(0) :: any
+		local writefileFn = g.writefile
+		if type(writefileFn) ~= "function" then
+			return
+		end
+		pcall(function()
+			local folder = string.match(path, "^(.+)/[^/]+$")
+			if folder and type(g.isfolder) == "function" and type(g.makefolder) == "function" then
+				if not g.isfolder(folder) then
+					g.makefolder(folder)
+				end
+			end
+			writefileFn(path, string.upper(string.match(key, "^%s*(.-)%s*$") or key))
+		end)
+	end
+
+	function KeySystem.ClearKey(filePath: string?)
+		local path = filePath or KeySystem.DefaultFilePath
+		local g = getfenv(0) :: any
+		local delfileFn = g.delfile
+		local isfileFn = g.isfile
+		if type(delfileFn) == "function" then
+			pcall(function()
+				if type(isfileFn) ~= "function" or isfileFn(path) then
+					delfileFn(path)
+				end
+			end)
+		end
+	end
+
+	function KeySystem.Verify(rawKey: string, verifyUrl: string?): { valid: boolean, reason: string?, expiresIn: number?, expiresAt: string? }
+		local key = string.upper(string.match(tostring(rawKey or ""), "^%s*(.-)%s*$") or "")
+		if key == "" then
+			return { valid = false, reason = "missing" }
+		end
+
+		local endpoint = verifyUrl or KeySystem.DefaultVerifyUrl
+		local hwid = KeySystem.GetHWID()
+		local sep = if string.find(endpoint, "?", 1, true) then "&" else "?"
+		local fullUrl = endpoint .. sep .. "key=" .. HttpService:UrlEncode(key) .. "&hwid=" .. HttpService:UrlEncode(hwid)
+
+		local body: string? = nil
+		local g = getfenv(0) :: any
+		local genv = if type(g.getgenv) == "function" then g.getgenv() else g
+		local reqFn = g.request
+			or g.http_request
+			or (g.syn and g.syn.request)
+			or (genv and (genv.request or genv.http_request or (genv.syn and genv.syn.request)))
+
+		if type(reqFn) == "function" then
+			local ok, res = pcall(reqFn, { Url = fullUrl, Method = "GET" })
+			if ok and type(res) == "table" and type(res.Body) == "string" then
+				body = res.Body
+			end
+		end
+
+		if not body then
+			local ok, res = pcall(function()
+				return game:HttpGet(fullUrl)
+			end)
+			if ok and type(res) == "string" then
+				body = res
+			end
+		end
+
+		if not body or body == "" then
+			return { valid = false, reason = "network_error" }
+		end
+
+		local decOk, data = pcall(function()
+			return HttpService:JSONDecode(body :: string)
+		end)
+		if not (decOk and type(data) == "table") then
+			return { valid = false, reason = "parse_error" }
+		end
+
+		return {
+			valid = data.valid == true,
+			reason = if type(data.reason) == "string" then data.reason else nil,
+			expiresIn = if type(data.expiresIn) == "number" then data.expiresIn else nil,
+			expiresAt = if type(data.expiresAt) == "string" then data.expiresAt else nil,
+		}
+	end
+
+	return KeySystem
 end
 
 __modules["Core.Signal"] = function()
@@ -3072,14 +3344,14 @@ __modules["Window.Tab"] = function()
 
 	function Tab:AddButton(config: Button.ButtonConfig)
 		local order = self:_nextOrder()
-		local res = Button.Create(self.Page, self.Window.Theme, config, order)
+		local res = Button.Create(self.Page, self.Window.Theme, config, order, self.Window)
 		self:_registerSearch(order, (config.Title or "") .. " " .. (config.Description or ""))
 		return res
 	end
 
 	function Tab:AddToggle(id: string, config: Toggle.ToggleConfig)
 		local order = self:_nextOrder()
-		local res = Toggle.Create(self.Page, self.Window.Theme, id, config, order, self.Window.Library.Options)
+		local res = Toggle.Create(self.Page, self.Window.Theme, id, config, order, self.Window.Library.Options, self.Window)
 		self:_registerSearch(order, (config.Title or id) .. " " .. (config.Description or ""))
 		return res
 	end
@@ -3130,6 +3402,7 @@ __modules["Window.Window"] = function()
 	local Acrylic = __require("Core.Acrylic")
 	local Creator = __require("Core.Creator")
 	local Icons = __require("Core.Icons")
+	local KeySystem = __require("Core.KeySystem")
 	local Theme = __require("Core.Theme")
 	local Dialog = __require("Window.Dialog")
 	local Tab = __require("Window.Tab")
@@ -3705,6 +3978,9 @@ __modules["Window.Window"] = function()
 			Theme = theme,
 			Tabs = {} :: { any },
 			ActiveTab = nil :: any,
+			KeyTab = nil :: any,
+			HasKey = false,
+			_keyCallbacks = {} :: { (boolean, any) -> () },
 			Minimized = false,
 			MinimizeKey = minimizeKey,
 			_baseScale = 1,
@@ -3838,6 +4114,177 @@ __modules["Window.Window"] = function()
 		end
 	end
 
+	function Window:OnKeyUnlocked(callback: (boolean, any) -> ())
+		table.insert(self._keyCallbacks, callback)
+		if self.HasKey then
+			task.spawn(callback, true, self._keyInfo)
+		end
+	end
+
+	function Window:RequireKey(featureName: string?): boolean
+		if self.HasKey then
+			return true
+		end
+		local msg = if featureName and featureName ~= ""
+			then featureName .. " requires a free 24h key. Open the Key tab to unlock."
+			else "This feature requires a free 24h key. Open the Key tab to unlock."
+		self.Library:Notify({
+			Title = "Key Required",
+			Content = msg,
+			Duration = 4,
+		})
+		if self.KeyTab then
+			self:SelectTab(self.KeyTab)
+		end
+		return false
+	end
+
+	export type KeyTabConfig = {
+		Title: string?,
+		Icon: string?,
+		VerifyUrl: string?,
+		KeyPageUrl: string?,
+		FilePath: string?,
+		AutoCheck: boolean?,
+		OnUnlocked: ((any) -> ())?,
+	}
+
+	function Window:AddKeyTab(config: KeyTabConfig?)
+		local cfg = config or {}
+		local verifyUrl = cfg.VerifyUrl or KeySystem.DefaultVerifyUrl
+		local keyPageUrl = cfg.KeyPageUrl or KeySystem.DefaultKeyPageUrl
+		local filePath = cfg.FilePath or KeySystem.DefaultFilePath
+
+		local tab = self:AddTab({
+			Title = cfg.Title or "Key System",
+			Icon = cfg.Icon or "shield",
+		})
+		self.KeyTab = tab
+
+		local statusParagraph = tab:AddParagraph({
+			Title = "Key Status",
+			Content = "Free Mode — Get a free 24h key to unlock all premium features.",
+		})
+
+		local function applyUnlocked(key: string, info: any, silent: boolean?)
+			self.HasKey = true
+			self.Library.HasKey = true
+			self._keyInfo = info
+			KeySystem.SaveKey(key, filePath)
+			local timeText = if info.expiresIn then " • " .. KeySystem.FormatTime(info.expiresIn) else ""
+			statusParagraph:SetDesc("Key Active" .. timeText .. "\nAll premium features are unlocked for this device.")
+			if not silent then
+				self.Library:Notify({
+					Title = "Key Verified",
+					Content = "Premium unlocked!" .. timeText,
+					Duration = 4,
+				})
+			end
+			if cfg.OnUnlocked then
+				task.spawn(cfg.OnUnlocked, info)
+			end
+			for _, cb in self._keyCallbacks do
+				task.spawn(cb, true, info)
+			end
+		end
+
+		local enteredKey = ""
+		local keyInput = tab:AddInput("RoSafeUserKey", {
+			Title = "Enter Key",
+			Default = "",
+			Placeholder = "PM-XXXX-XXXX-XXXX-XXXX",
+			Numeric = false,
+			Finished = false,
+			Callback = function(val: string)
+				enteredKey = val
+			end,
+		})
+
+		local verifying = false
+		local function runVerify(rawKey: string, silent: boolean?)
+			if verifying then
+				return
+			end
+			verifying = true
+			statusParagraph:SetDesc("Checking key...")
+			local res = KeySystem.Verify(rawKey, verifyUrl)
+			verifying = false
+			if res.valid then
+				applyUnlocked(rawKey, res, silent)
+			else
+				local msg = KeySystem.FormatReason(res.reason)
+				if res.reason == "expired" or res.reason == "revoked" or res.reason == "hwid_mismatch" then
+					KeySystem.ClearKey(filePath)
+				end
+				statusParagraph:SetDesc("Free Mode — " .. msg)
+				if not silent then
+					self.Library:Notify({
+						Title = "Invalid Key",
+						Content = msg,
+						Duration = 4,
+					})
+				end
+			end
+		end
+
+		tab:AddButton({
+			Title = "Verify Key",
+			Description = "Checks your 24h key and locks it to this device.",
+			Callback = function()
+				local val = if keyInput and keyInput.Value then keyInput.Value else enteredKey
+				task.spawn(runVerify, val, false)
+			end,
+		})
+
+		tab:AddButton({
+			Title = "Get Key (Copy Link)",
+			Description = "Copies " .. keyPageUrl .. " to your clipboard.",
+			Callback = function()
+				local g = getfenv(0) :: any
+				local clip = g.setclipboard or g.toclipboard
+				if type(clip) == "function" then
+					pcall(clip, keyPageUrl)
+					self.Library:Notify({
+						Title = "Link Copied",
+						Content = "Paste in your browser to get a free 24h key!",
+						Duration = 4,
+					})
+				else
+					self.Library:Notify({
+						Title = "Get Key",
+						Content = keyPageUrl,
+						Duration = 6,
+					})
+				end
+			end,
+		})
+
+		tab:AddButton({
+			Title = "Clear Saved Key",
+			Callback = function()
+				KeySystem.ClearKey(filePath)
+				self.HasKey = false
+				self.Library.HasKey = false
+				self._keyInfo = nil
+				statusParagraph:SetDesc("Free Mode — Saved key cleared.")
+				self.Library:Notify({
+					Title = "Key Cleared",
+					Content = "Saved key removed from this device.",
+					Duration = 3,
+				})
+			end,
+		})
+
+		if cfg.AutoCheck ~= false then
+			local saved = KeySystem.LoadKey(filePath)
+			if saved then
+				task.spawn(runVerify, saved, true)
+			end
+		end
+
+		return tab
+	end
+
 	function Window:Dialog(config: Dialog.DialogConfig)
 		Dialog.Show(self.Root, self.Theme, config)
 	end
@@ -3889,13 +4336,16 @@ end
 local Players = game:GetService("Players")
 
 local Theme = __require("Core.Theme")
+local KeySystem = __require("Core.KeySystem")
 local Window = __require("Window.Window")
 local Notification = __require("Window.Notification")
 
 local MadaraUI = {
-	Version = "1.0.0",
+	Version = "1.1.0",
 	Options = {} :: { [string]: any },
 	Unloaded = false,
+	HasKey = false,
+	KeySystem = KeySystem,
 	Themes = Theme.GetNames(),
 	_screenGui = nil :: ScreenGui?,
 	_notifyContainer = nil :: Frame?,
