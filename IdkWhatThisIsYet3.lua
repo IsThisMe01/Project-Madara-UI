@@ -48,4 +48,3 @@ function InterfaceManager:BuildInterfaceSection(tab: any)
 end
 
 return InterfaceManager
-
