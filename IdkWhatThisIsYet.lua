@@ -49,7 +49,7 @@ __modules["Components.Button"] = function()
 		Creator.Padding(card, 12, 14, 12, 14)
 
 		local textCol = Creator.Create("Frame", {
-			Size = UDim2.new(1, -28, 0, 0),
+			Size = UDim2.new(1, if isLocked then -64 else -28, 0, 0),
 			AutomaticSize = Enum.AutomaticSize.Y,
 			BackgroundTransparency = 1,
 			Parent = card,
@@ -1975,7 +1975,7 @@ __modules["Components.Toggle"] = function()
 		Creator.Padding(card, 12, 14, 12, 14)
 
 		local textCol = Creator.Create("Frame", {
-			Size = UDim2.new(1, -52, 0, 0),
+			Size = UDim2.new(1, if isLocked then -90 else -52, 0, 0),
 			AutomaticSize = Enum.AutomaticSize.Y,
 			BackgroundTransparency = 1,
 			Parent = card,
