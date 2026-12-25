@@ -1,3 +1,4 @@
+--!strict
 -- SaveManager addon (Fluent-compatible API, safe in both Studio and Executor environments)
 
 local HttpService = game:GetService("HttpService")
@@ -13,6 +14,8 @@ local SaveManager = {
 	_loading = false,
 	_saveSeq = 0,
 	_hookedOptions = {} :: { [string]: boolean },
+	_hookedWindows = setmetatable({}, { __mode = "k" }) :: { [any]: boolean },
+	_pendingLockedValues = {} :: { [string]: any },
 	_configNameInput = nil :: any,
 }
 
@@ -48,8 +51,51 @@ local function ensureFolder(folderPath: string)
 	end
 end
 
+function SaveManager:_hookKeyUnlock()
+	if not self.Library or type(self.Library._windows) ~= "table" then
+		return
+	end
+	for _, win in self.Library._windows do
+		if not self._hookedWindows[win] and type(win.OnKeyUnlocked) == "function" then
+			self._hookedWindows[win] = true
+			win:OnKeyUnlocked(function(unlocked: boolean)
+				if unlocked then
+					task.defer(function()
+						self:_applyPendingLocked()
+					end)
+				end
+			end)
+		end
+	end
+end
+
+function SaveManager:_applyPendingLocked()
+	if not self.Library or not self._pendingLockedValues or not next(self._pendingLockedValues) then
+		return
+	end
+	local pending = self._pendingLockedValues
+	self._pendingLockedValues = {}
+	self._loading = true
+	for idx, item in pending do
+		local opt = self.Library.Options[idx]
+		if opt and not opt.Locked then
+			if item.type == "Colorpicker" and opt.SetValueRGB then
+				opt:SetValueRGB(Color3.fromRGB(item.r, item.g, item.b), item.t)
+			elseif item.type == "Keybind" and opt.SetValue then
+				opt:SetValue(item.value, item.mode)
+			elseif opt.SetValue then
+				opt:SetValue(item.value)
+			end
+		elseif opt and opt.Locked then
+			self._pendingLockedValues[idx] = item
+		end
+	end
+	self._loading = false
+end
+
 function SaveManager:SetLibrary(lib: any)
 	self.Library = lib
+	self:_hookKeyUnlock()
 end
 
 function SaveManager:IgnoreThemeSettings()
@@ -75,8 +121,10 @@ function SaveManager:Save(name: string): (boolean, string?)
 	end
 	local data: { [string]: any } = { objects = {} }
 	for idx, option in self.Library.Options do
-		if not self.Ignore[idx] and idx ~= "SaveManager_ConfigName" and idx ~= "SaveManager_AutoSave" then
-			if option.Type == "Colorpicker" then
+		if not self.Ignore[idx] and idx ~= "SaveManager_ConfigName" and idx ~= "SaveManager_AutoSave" and idx ~= "RoSafeUserKey" then
+			if option.Locked and self._pendingLockedValues[idx] ~= nil then
+				data.objects[idx] = self._pendingLockedValues[idx]
+			elseif option.Type == "Colorpicker" then
 				data.objects[idx] = {
 					type = "Colorpicker",
 					r = math.round(option.Value.R * 255),
@@ -133,11 +181,15 @@ function SaveManager:Load(name: string): (boolean, string?)
 		return false, "Invalid config JSON"
 	end
 
+	self:_hookKeyUnlock()
+	self._pendingLockedValues = {}
 	self._loading = true
 	for idx, item in decoded.objects do
 		local opt = self.Library.Options[idx]
 		if opt then
-			if item.type == "Colorpicker" and opt.SetValueRGB then
+			if opt.Locked then
+				self._pendingLockedValues[idx] = item
+			elseif item.type == "Colorpicker" and opt.SetValueRGB then
 				opt:SetValueRGB(Color3.fromRGB(item.r, item.g, item.b), item.t)
 			elseif item.type == "Keybind" and opt.SetValue then
 				opt:SetValue(item.value, item.mode)
@@ -177,7 +229,7 @@ function SaveManager:_hookAutoSave()
 		return
 	end
 	for idx, option in self.Library.Options do
-		if not self._hookedOptions[idx] and not self.Ignore[idx] and idx ~= "SaveManager_ConfigName" and idx ~= "SaveManager_AutoSave" then
+		if not self._hookedOptions[idx] and not self.Ignore[idx] and idx ~= "SaveManager_ConfigName" and idx ~= "SaveManager_AutoSave" and idx ~= "RoSafeUserKey" then
 			if type(option.OnChanged) == "function" then
 				self._hookedOptions[idx] = true
 				option:OnChanged(function()
