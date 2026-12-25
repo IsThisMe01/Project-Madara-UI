@@ -175,8 +175,8 @@ __modules["Components.Button"] = function()
 		end)
 
 		if config.Locked and window and window.OnKeyUnlocked then
-			window:OnKeyUnlocked(function()
-				obj:SetLocked(false)
+			window:OnKeyUnlocked(function(unlocked: boolean)
+				obj:SetLocked(not unlocked)
 			end)
 		end
 
@@ -2105,6 +2105,12 @@ __modules["Components.Toggle"] = function()
 			obj.Locked = locked
 			if locked and obj.Value then
 				obj.Value = false
+				render()
+				changedSignal:Fire(false)
+				if config.Callback then
+					task.spawn(config.Callback, false)
+				end
+				return
 			end
 			render()
 		end
@@ -2162,8 +2168,8 @@ __modules["Components.Toggle"] = function()
 		end)
 
 		if config.Locked and window and window.OnKeyUnlocked then
-			window:OnKeyUnlocked(function()
-				obj:SetLocked(false)
+			window:OnKeyUnlocked(function(unlocked: boolean)
+				obj:SetLocked(not unlocked)
 			end)
 		end
 
@@ -2319,7 +2325,7 @@ __modules["Core.KeySystem"] = function()
 
 	local KeySystem = {
 		DefaultVerifyUrl = "https://rosafe-edge.rosafe.workers.dev/key/verify",
-		DefaultKeyPageUrl = "https://rosafe.vercel.app/key",
+		DefaultKeyPageUrl = "https://rosafe-edge.rosafe.workers.dev/key",
 		DefaultFilePath = "ProjectMadara/key.txt",
 	}
 
@@ -4195,7 +4201,30 @@ __modules["Window.Window"] = function()
 			Content = "Free Mode — Get a free 24h key to unlock all premium features.",
 		})
 
+		local expireToken = 0
+
+		local function applyLocked(statusText: string, notifyTitle: string?, notifyMsg: string?)
+			expireToken += 1
+			KeySystem.ClearKey(filePath)
+			self.HasKey = false
+			self.Library.HasKey = false
+			self._keyInfo = nil
+			statusParagraph:SetDesc(statusText)
+			if notifyTitle and notifyMsg then
+				self.Library:Notify({
+					Title = notifyTitle,
+					Content = notifyMsg,
+					Duration = 5,
+				})
+			end
+			for _, cb in self._keyCallbacks do
+				task.spawn(cb, false, nil)
+			end
+		end
+
 		local function applyUnlocked(key: string, info: any, silent: boolean?)
+			expireToken += 1
+			local myToken = expireToken
 			self.HasKey = true
 			self.Library.HasKey = true
 			self._keyInfo = info
@@ -4214,6 +4243,17 @@ __modules["Window.Window"] = function()
 			end
 			for _, cb in self._keyCallbacks do
 				task.spawn(cb, true, info)
+			end
+			if type(info) == "table" and type(info.expiresIn) == "number" and info.expiresIn > 0 then
+				task.delay(info.expiresIn, function()
+					if expireToken == myToken and not self.Library.Unloaded then
+						applyLocked(
+							"Free Mode — Key expired. Get a new 24h key to continue.",
+							"Key Expired",
+							"Your 24h key has expired. Locked features have been paused."
+						)
+					end
+				end)
 			end
 		end
 
@@ -4291,16 +4331,11 @@ __modules["Window.Window"] = function()
 		tab:AddButton({
 			Title = "Clear Saved Key",
 			Callback = function()
-				KeySystem.ClearKey(filePath)
-				self.HasKey = false
-				self.Library.HasKey = false
-				self._keyInfo = nil
-				statusParagraph:SetDesc("Free Mode — Saved key cleared.")
-				self.Library:Notify({
-					Title = "Key Cleared",
-					Content = "Saved key removed from this device.",
-					Duration = 3,
-				})
+				applyLocked(
+					"Free Mode — Saved key cleared.",
+					"Key Cleared",
+					"Saved key removed from this device."
+				)
 			end,
 		})
 
